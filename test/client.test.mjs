@@ -156,6 +156,33 @@ test('pdfBuffer decodes the PDF', async () => {
   assert.equal((await kumpara.invoices.pdfBuffer(1)).toString(), '%PDF-1.4');
 });
 
+test('segments, custom fields and the key in the path', async () => {
+  const fetch = fakeFetch(ok({ types: [] }), ok({ id: 4, code: '1001', name: 'Fjordveien 12', archived: false }), ok({ fields: [{ key: 'bestiller' }] }));
+  const { kumpara } = client(fetch);
+
+  await kumpara.segments.list();
+  const value = await kumpara.segments.saveValue('avdeling øst', { code: '1001', name: 'Fjordveien 12' });
+  const fields = await kumpara.customFields.list();
+
+  assert.equal(fetch.calls[0].url, 'https://api.kumpara.no/v1/segments');
+  assert.equal(fetch.calls[1].url, 'https://api.kumpara.no/v1/segments/avdeling%20%C3%B8st/values');
+  assert.equal(value.code, '1001');
+  assert.equal(fetch.calls[2].url, 'https://api.kumpara.no/v1/custom-fields');
+  assert.equal(fields[0].key, 'bestiller');
+});
+
+test('export with a segment filter, CSV text, and sums', async () => {
+  const csv = '\uFEFFFakturanr.;Type\r\n1000;Faktura\r\n';
+  const fetch = fakeFetch(ok({ filename: 'fakturaer.csv', contentType: 'text/csv', size: csv.length, base64: Buffer.from(csv).toString('base64'), count: 1 }), ok({ by: 'prosjekt', rows: [] }));
+  const { kumpara } = client(fetch);
+
+  assert.equal(await kumpara.invoices.exportCsv({ segments: { prosjekt: '1001' }, lines: true, from: '2026-01-01' }), csv);
+  await kumpara.invoices.sums('prosjekt', { from: '2026-01-01' });
+
+  assert.equal(fetch.calls[0].url, 'https://api.kumpara.no/v1/invoices/export?segments%5Bprosjekt%5D=1001&from=2026-01-01&lines=1');
+  assert.equal(fetch.calls[1].url, 'https://api.kumpara.no/v1/invoices/sums?by=prosjekt&from=2026-01-01');
+});
+
 test('test mode and missing key', () => {
   assert.equal(new Kumpara({ apiKey: 'kp_test_x', fetch: fakeFetch() }).isTestMode, true);
   assert.equal(new Kumpara({ apiKey: 'kp_live_x', fetch: fakeFetch() }).isTestMode, false);

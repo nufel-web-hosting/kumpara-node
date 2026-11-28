@@ -66,6 +66,90 @@ Med CommonJS: `const { Kumpara } = require('kumpara');`
 
 **Alle beløp er i øre, som hele tall.** 149 kr = `14900`.
 
+### Referanser, levering og periode
+
+Alt valgfritt, og skrives på PDF-en der det finnes:
+
+```js
+const invoice = await kumpara.invoices.create({
+  customerId: customer.id,
+  orderReference: 'PO-4500123',                          // Deres ordrenr. (står også i e-postens emne)
+  projectReference: 'Fjordveien 12',
+  period: { start: '2026-12-01', end: '2026-12-31' },
+  delivery: { name: 'Byggeplass', address: 'Fjordveien 12', postalCode: '5004', city: 'Bergen' },
+  headerText: 'Arbeid utført i desember etter avtale.',
+  internalNote: 'Bare for oss',                          // skrives aldri på fakturaen
+  lines: [
+    { name: 'Tømrerarbeid', quantity: 7.5, unit: 'time', unitPrice: 95000, buyerItemRef: 'BYGG-4410' },
+  ],
+  externalRef: 'ordre-1002',
+});
+
+await kumpara.invoices.list({ orderReference: 'PO-4500123' });
+```
+
+Også `contractReference` og `accountingCost` (kontostreng). Se [dokumentasjonen](https://kumpara.no/docs#referanser-levering-og-periode).
+
+### Segmenter, egne felt og kundens standardverdier
+
+Segmenter (for eksempel Prosjekt og Avdeling) og egne felt (for eksempel Bestiller) setter kontoen opp i Kumpara under Innstillinger, Skjema. I koden bruker du nøklene deres:
+
+```js
+await kumpara.segments.list();                                  // typene og verdiene, med nøkkel og kode
+await kumpara.segments.saveValue('prosjekt', { code: '1001', name: 'Fjordveien 12' });
+await kumpara.customFields.list();                              // feltene, med nøkkel, type og valg
+
+// Kundens standardverdier fylles inn i tomme felt på nye fakturaer til kunden
+const customer = await kumpara.customers.create({
+  type: 'company',
+  name: 'Fjord Bygg AS',
+  orgNumber: '923609016',
+  buyerReference: 'Kari Innkjøp',                               // blir «Deres ref.»
+  paymentTermsDays: 30,
+  orderReferenceRequired: true,                                 // ingen faktura uten deres ordrenr.
+  segments: { prosjekt: '1001' },
+  customFields: { bestiller: 'Kari' },
+});
+
+const invoice = await kumpara.invoices.create({
+  customerId: customer.id,
+  orderReference: 'PO-4500123',
+  segments: { prosjekt: '1001', avdeling: 'OSLO' },
+  customFields: { 'km-stand': '12500,5' },
+  lines: [{ name: 'Rørarbeid', quantity: 3, unit: 'time', unitPrice: 95000 }],
+  externalRef: 'ordre-1003',
+});
+```
+
+`customerDefaults: false` på `create()` lar være å fylle inn kundens standardverdier. Felt kontoen krever (Skjema), gir `ValidationError` med `field` når de mangler.
+
+### Eksport og summer
+
+```js
+import { writeFile } from 'node:fs/promises';
+
+// Fakturalisten som CSV for Excel, med de samme filtrene som list()
+await writeFile('fakturaer-2026.csv', await kumpara.invoices.exportCsv({ from: '2026-01-01', to: '2026-12-31' }));
+await writeFile('linjer.csv', await kumpara.invoices.exportCsv({ segments: { prosjekt: '1001' }, lines: true }));
+
+// Fakturert, kreditert, betalt og utestående per prosjekt i år
+for (const row of (await kumpara.invoices.sums('prosjekt')).rows) {
+  console.log(row.name, row.netIncText);
+}
+```
+
+### EHF
+
+En faktura til en bedrift i ELMA sendes som EHF når du sender den (`send: true` eller `send(id)` uten e-post). Du gjør ingenting annet; svaret sier hvordan den gikk:
+
+```js
+customer.receivesEhf;     // true: fakturaer går som EHF, false: e-post, null: ikke sjekket ennå
+invoice.channel;          // 'email' eller 'ehf'
+invoice.ehf?.status;      // pending, queued, sending, delivered, failed eller test
+```
+
+En EHF må ha `yourRef` eller `orderReference`. Webhooken `invoice.delivered` sier fra når den er levert.
+
 Hvert kall gir `data`-delen av svaret fra API-et. Feltene står i [dokumentasjonen](https://kumpara.no/docs).
 
 ## Kall
@@ -88,6 +172,11 @@ await kumpara.invoices.credit(26, 'Feil antall timer');   // kreditnota for hele
 
 import { writeFile } from 'node:fs/promises';
 await writeFile('faktura.pdf', await kumpara.invoices.pdfBuffer(26));
+
+await kumpara.segments.list();                           // segmenter og verdiene deres
+await kumpara.customFields.list();                       // kontoens egne felt
+await kumpara.invoices.exportCsv({ filter: 'paid' });    // CSV for Excel
+await kumpara.invoices.sums('prosjekt');                 // summer per prosjekt i år
 ```
 
 ## Feil

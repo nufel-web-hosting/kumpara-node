@@ -11,9 +11,44 @@ import type {
   MarkPaidInput,
   Product,
   ProductInput,
+  CustomField,
+  ExportFile,
+  ExportParams,
+  SegmentList,
+  SegmentSums,
+  SegmentValue,
+  SegmentValueInput,
   Tenant,
   TenantInput,
 } from './types.js';
+
+/** The account's own fields (up to 3, set up in Kumpara under Innstillinger): /custom-fields. */
+export class CustomFields {
+  constructor(private readonly client: Kumpara) {}
+
+  async list(): Promise<CustomField[]> {
+    const r = await this.client.request<{ fields: CustomField[] }>('GET', '/custom-fields');
+    return r.fields;
+  }
+}
+
+/**
+ * Segments: /segments. The account's own lists (up to 2, e.g. Prosjekt and Avdeling), set up in Kumpara under
+ * Innstillinger. Use the codes in `segments` on invoices and customers: { prosjekt: '1001' }.
+ */
+export class Segments {
+  constructor(private readonly client: Kumpara) {}
+
+  /** The types with their values (archived ones too, marked). */
+  list(): Promise<SegmentList> {
+    return this.client.request('GET', '/segments');
+  }
+
+  /** A new value of the type `key`, or a new name for the value with that code. */
+  saveValue(key: string, value: SegmentValueInput): Promise<SegmentValue> {
+    return this.client.request('POST', `/segments/${encodeURIComponent(key)}/values`, {}, value);
+  }
+}
 
 /** Customers: /customers. */
 export class Customers {
@@ -67,6 +102,23 @@ export class Invoices {
 
   list(params: InvoiceListParams = {}): Promise<KumparaObject> {
     return this.client.request('GET', '/invoices', { ...params });
+  }
+
+  /** The list as a CSV file for Excel (same filters), base64 in JSON. lines: one row per invoice line. */
+  export(params: ExportParams = {}): Promise<ExportFile> {
+    const { lines, ...rest } = params;
+    return this.client.request('GET', '/invoices/export', { ...rest, lines: lines ? 1 : undefined });
+  }
+
+  /** The export as CSV text, ready to save as a .csv file (UTF-8 with BOM, semicolons: Excel opens it as it is). */
+  async exportCsv(params: ExportParams = {}): Promise<string> {
+    const file = await this.export(params);
+    return Buffer.from(file.base64 ?? '', 'base64').toString('utf8');
+  }
+
+  /** Invoiced, credited, paid and outstanding per value of the segment `by`, for a period (default: this year). */
+  sums(by: string, period: { from?: string; to?: string } = {}): Promise<SegmentSums> {
+    return this.client.request('GET', '/invoices/sums', { by, ...period });
   }
 
   get(id: number): Promise<Invoice> {
