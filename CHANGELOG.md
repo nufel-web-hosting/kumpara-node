@@ -2,7 +2,7 @@
 
 All notable changes to this package. Versions follow [Semantic Versioning](https://semver.org).
 
-## [0.2.0] - unreleased
+## [0.2.0] - 2026-11-28
 
 - Types for the new order and invoice fields: `orderReference`, `projectReference`, `contractReference`,
   `accountingCost`, `delivery`, `period`, `headerText`, `internalNote`; on lines `period`, `buyerItemRef`,
