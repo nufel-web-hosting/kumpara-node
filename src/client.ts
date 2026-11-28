@@ -1,8 +1,8 @@
 import { ConnectionError, errorFromResponse } from './errors.js';
-import { Customers, Invoices, Products, Tenants } from './resources.js';
+import { CustomFields, Customers, Invoices, Products, Segments, Tenants } from './resources.js';
 import type { KumparaObject } from './types.js';
 
-export const VERSION = '0.1.1';
+export const VERSION = '0.2.0';
 export const DEFAULT_BASE_URL = 'https://api.kumpara.no/v1';
 
 const MAX_RETRY_WAIT = 10; // seconds; a longer Retry-After is thrown to the caller
@@ -49,6 +49,8 @@ export class Kumpara {
   readonly products: Products;
   readonly invoices: Invoices;
   readonly tenants: Tenants;
+  readonly segments: Segments;
+  readonly customFields: CustomFields;
 
   readonly #apiKey: string;
   readonly #tenantId: number | null;
@@ -72,7 +74,8 @@ export class Kumpara {
     this.#options = options;
     this.#apiKey = apiKey;
     this.#tenantId = options.tenantId ?? null;
-    this.#baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, '');
+    // KUMPARA_BASE_URL: a local or staging API (development only)
+    this.#baseUrl = (options.baseUrl ?? (process.env.KUMPARA_BASE_URL || DEFAULT_BASE_URL)).replace(/\/+$/, '');
     this.#timeout = options.timeout ?? 30_000;
     this.#maxRetries = Math.max(0, options.maxRetries ?? 2);
     this.#fetch = fetchFn;
@@ -82,6 +85,8 @@ export class Kumpara {
     this.products = new Products(this);
     this.invoices = new Invoices(this);
     this.tenants = new Tenants(this);
+    this.segments = new Segments(this);
+    this.customFields = new CustomFields(this);
   }
 
   /** A new client working in one of your customers' accounts (X-Tenant-Id). This one is unchanged. */
@@ -114,7 +119,12 @@ export class Kumpara {
                                    body?: object): Promise<T> {
     const url = new URL(this.#baseUrl + path);
     for (const [key, value] of Object.entries(query)) {
-      if (value !== undefined && value !== null && value !== '') {
+      if (value !== null && typeof value === 'object') {
+        // A map such as segments: ?segments[prosjekt]=1001
+        for (const [inner, v] of Object.entries(value as Record<string, unknown>)) {
+          if (v !== undefined && v !== null && v !== '') url.searchParams.set(`${key}[${inner}]`, String(v));
+        }
+      } else if (value !== undefined && value !== null && value !== '') {
         url.searchParams.set(key, String(value));
       }
     }

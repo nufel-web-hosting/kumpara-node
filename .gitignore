@@ -3,3 +3,7 @@
 *.tgz
 /.idea/
 .env
+
+# What the examples write
+/examples/*.pdf
+/examples/*.csv
